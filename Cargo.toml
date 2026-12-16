@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/engine",
+    "crates/raytracer",
     "crates/app",
 ]
 
@@ -15,12 +15,22 @@ log = "0.4.34"
 anyhow = "1.0.104"
 thiserror = "2.0.21"
 serde = { version = "1.0.229", features = ["derive"] }
+egui_extras = "0.36"
 
-bevy_ecs = "0.20.0"
-bevy_app = "0.20.0"
-bevy_time = "0.20.0"
+[workspace.dependencies.bevy]
+version = "0.20.0"
+default-features = false
+features = ["3d", "jpeg"]
 
-egui = "0.36.2"
+[workspace.dependencies.bevy_egui]
+version = "0.43.1"
+default-features = false
+features = [
+    "render",
+    "default_fonts",
+    "manage_clipboard",
+    "open_url",
+]
 
 [profile.dev]
 opt-level = 0

@@ -5,16 +5,14 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-engine = { path = "../engine" }
+raytracer = { path = "../raytracer" }
 
 env_logger.workspace = true
 log.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 serde.workspace = true
+egui_extras.workspace = true
 
-bevy_ecs.workspace = true
-bevy_app.workspace = true
-bevy_time.workspace = true
-
-egui.workspace = true
+bevy.workspace = true
+bevy_egui.workspace = true

@@ -1,0 +1,76 @@
+use bevy::prelude::*;
+
+pub struct Layer;
+
+impl Plugin for Layer {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Settings>()
+            .init_resource::<State>()
+            .add_systems(Startup, setup)
+            .add_systems(Update, update_state)
+            .add_observer(on_start)
+            .add_observer(on_stop);
+    }
+}
+
+#[derive(Default, Resource)]
+pub struct Settings {
+    pub spp: u32,
+    pub path_depth_limit: u32,
+    pub use_next_event_estimation: bool,
+    pub render_batch_name: String,
+}
+
+#[derive(Default)]
+pub enum Phase {
+    #[default]
+    Idle,
+    Ready,
+    Active,
+    Stopping,
+    Finished,
+}
+
+impl Phase {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Idle => "Idle",
+            Self::Ready => "Ready",
+            Self::Stopping => "Stopping",
+            Self::Active => "Active",
+            Self::Finished => "Finished",
+        }
+    }
+}
+
+#[derive(Default, Resource)]
+pub struct State {
+    pub phase: Phase,
+
+    pub done_frames: u32,
+    pub total_frames: u32,
+
+    pub done_samples: u64,
+    pub total_samples: u64,
+}
+
+#[derive(Event)]
+pub struct Start {
+    settings: Settings,
+}
+
+#[derive(Event)]
+pub struct Stop;
+
+fn setup(mut settings: ResMut<Settings>) {
+    settings.spp = 32 * 32;
+    settings.path_depth_limit = 20;
+    settings.use_next_event_estimation = true;
+    settings.render_batch_name = "Batch_1".to_string();
+}
+
+fn update_state() {}
+
+fn on_start(start: On<Start>) {}
+
+fn on_stop(_: On<Stop>) {}

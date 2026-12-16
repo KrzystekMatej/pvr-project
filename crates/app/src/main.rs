@@ -1,18 +1,17 @@
-use bevy_app::App;
-use engine::{runtime::application::WinitRunnerPlugin, window::{LogicalSize, WindowAttributes, GlWindowPlugin}};
+mod camera_recorder;
+mod desktop;
+mod raytracer;
+mod scene_display;
+mod scene_preview;
+mod ui;
+use bevy::app::App;
 
 fn main() {
     App::new()
-        .add_plugins((
-            WinitRunnerPlugin,
-            GlWindowPlugin::new(WindowAttributes::default()
-                .with_resizable(true)
-                .with_inner_size(LogicalSize {
-                    width: 800.0,
-                    height: 600.0,
-                })
-                .with_title("Example")
-                .with_visible(false))
-        ))
+        .add_plugins(desktop::Layer)
+        .add_plugins(camera_recorder::Layer)
+        .add_plugins(raytracer::Layer)
+        .add_plugins(scene_preview::Layer)
+        .add_plugins(ui::Layer)
         .run();
 }
