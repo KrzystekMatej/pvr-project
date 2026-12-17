@@ -1,8 +1,7 @@
 use crate::camera_recorder;
+use crate::preview;
 use crate::raytracer;
 use crate::scene_display;
-use crate::scene_display::ViewMode;
-use crate::scene_preview::PreviewRenderTarget;
 use bevy::prelude::*;
 use bevy::render::render_resource::Extent3d;
 use bevy_egui::EguiGlobalSettings;
@@ -36,7 +35,7 @@ fn setup(mut commands: Commands) {
 fn render_ui(
     mut contexts: EguiContexts,
     mut display_settings: ResMut<scene_display::Settings>,
-    preview_target: Res<PreviewRenderTarget>,
+    preview_target: Res<preview::RenderTarget>,
     mut images: ResMut<Assets<Image>>,
     time: Res<Time<Real>>,
     mut raytracer_settings: ResMut<raytracer::Settings>,
@@ -193,12 +192,12 @@ fn display_frame(
                                     .show_ui(ui, |ui| {
                                         ui.selectable_value(
                                             &mut display_settings.view_mode,
-                                            ViewMode::LivePreview,
+                                            scene_display::ViewMode::LivePreview,
                                             "Live Preview",
                                         );
                                         ui.selectable_value(
                                             &mut display_settings.view_mode,
-                                            ViewMode::RayTracedOutput,
+                                            scene_display::ViewMode::RayTracedOutput,
                                             "Ray Traced Output",
                                         );
                                     });
