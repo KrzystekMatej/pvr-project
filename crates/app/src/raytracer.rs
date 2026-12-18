@@ -13,7 +13,7 @@ impl Plugin for Layer {
     }
 }
 
-#[derive(Default, Resource)]
+#[derive(Default, Clone, Resource)]
 pub struct Settings {
     pub spp: u32,
     pub path_depth_limit: u32,
@@ -21,7 +21,7 @@ pub struct Settings {
     pub render_batch_name: String,
 }
 
-#[derive(Default)]
+#[derive(Default, PartialEq, Eq)]
 pub enum Phase {
     #[default]
     Idle,
@@ -56,7 +56,7 @@ pub struct State {
 
 #[derive(Event)]
 pub struct Start {
-    settings: Settings,
+    pub settings: Settings,
 }
 
 #[derive(Event)]
@@ -69,8 +69,13 @@ fn setup(mut settings: ResMut<Settings>) {
     settings.render_batch_name = "Batch_1".to_string();
 }
 
-fn update_state() {}
+fn update_state() {
+}
 
-fn on_start(start: On<Start>) {}
+fn on_start(start: On<Start>) {
+    info!("Tried to start rendering");
+}
 
-fn on_stop(_: On<Stop>) {}
+fn on_stop(_: On<Stop>) {
+    info!("Tried to stop rendering");
+}

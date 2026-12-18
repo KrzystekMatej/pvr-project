@@ -14,12 +14,12 @@ impl Plugin for Layer {
     }
 }
 
-#[derive(Default, Resource)]
+#[derive(Default, Clone, Resource)]
 pub struct Settings {
     pub target_fps: u32,
 }
 
-#[derive(Default)]
+#[derive(Default, PartialEq, Eq)]
 pub enum Phase {
     #[default]
     Idle,
@@ -60,6 +60,14 @@ fn setup(mut settings: ResMut<Settings>) {
 
 fn update_state() {}
 
-fn on_stop(_: On<Stop>) {}
-fn on_start(settings: On<Start>) {}
-fn on_finish(_: On<Finish>) {}
+fn on_stop(_: On<Stop>) {
+    info!("Tried to stop recording");
+}
+
+fn on_start(settings: On<Start>) {
+    info!("Tried to start recording");
+}
+
+fn on_finish(_: On<Finish>) {
+    info!("Recording finished");
+}
