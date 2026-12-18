@@ -1,4 +1,5 @@
 use bevy::camera::visibility::RenderLayers;
+use bevy::camera_controller::free_camera::{FreeCamera, FreeCameraPlugin};
 use bevy::light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap};
 use bevy::render::render_resource::{
     Extent3d, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
@@ -17,6 +18,7 @@ pub struct Layer;
 impl Plugin for Layer {
     fn build(&self, app: &mut App) {
         app.insert_resource(DirectionalLightShadowMap { size: 4096 })
+            .add_plugins(FreeCameraPlugin)
             .add_systems(Startup, setup);
     }
 }
@@ -67,6 +69,13 @@ fn setup(
             // render before the "main pass" camera
             order: -1,
             clear_color: ClearColorConfig::Custom(Color::BLACK),
+            ..default()
+        },
+        FreeCamera {
+            sensitivity: 0.2,
+            friction: 25.0,
+            walk_speed: 3.0,
+            run_speed: 9.0,
             ..default()
         },
         CameraMarker,
