@@ -11,12 +11,12 @@ pub struct RenderTarget {
     pub handle: Handle<Image>,
 }
 
-pub struct Layer;
+pub struct Plugin;
 
-impl Plugin for Layer {
+impl bevy::app::Plugin for Plugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, setup)
-            .add_observer(add_render_target);
+            .add_observer(assign_camera_render_target);
     }
 }
 
@@ -55,7 +55,7 @@ fn setup(
     });
 }
 
-fn add_render_target(
+fn assign_camera_render_target(
     _: On<SceneLoaded>,
     render_target: Res<RenderTarget>,
     mut commands: Commands,

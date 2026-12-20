@@ -13,9 +13,9 @@ use bevy_egui::{
 };
 use egui_extras::{Column, TableBuilder};
 
-pub struct Layer;
+pub struct Plugin;
 
-impl Plugin for Layer {
+impl bevy::app::Plugin for Plugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(EguiPlugin::default())
             .insert_resource(EguiGlobalSettings {

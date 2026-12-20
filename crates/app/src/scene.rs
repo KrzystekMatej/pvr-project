@@ -1,22 +1,19 @@
 use bevy::camera::visibility::RenderLayers;
-use bevy::camera_controller::free_camera::{FreeCamera, FreeCameraPlugin};
+use bevy::camera_controller::free_camera::{FreeCamera, FreeCameraPlugin, FreeCameraState};
 use bevy::light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap};
-use bevy::render::render_resource::{
-    Extent3d, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
-};
+use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
-use bevy::{camera, prelude::*};
-use bevy_egui::{EguiTextureHandle, EguiUserTextures};
 
-pub struct Layer;
+pub struct Plugin;
 
 pub const MAIN_SCENE_RENDER_LAYER: RenderLayers = RenderLayers::layer(1);
 
-impl Plugin for Layer {
+impl bevy::app::Plugin for Plugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(DirectionalLightShadowMap { size: 4096 })
             .add_plugins(FreeCameraPlugin)
-            .add_systems(Startup, setup);
+            .add_systems(Startup, setup)
+            .add_systems(PreUpdate, gate_camera_input);
     }
 }
 
@@ -26,12 +23,7 @@ pub struct MainCameraMarker;
 #[derive(Event)]
 pub struct SceneLoaded {}
 
-fn setup(
-    mut egui_user_textures: ResMut<EguiUserTextures>,
-    mut images: ResMut<Assets<Image>>,
-    mut commands: Commands,
-    asset_server: Res<AssetServer>,
-) {
+fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
     commands.spawn((
         Camera3d::default(),
         Camera {
@@ -96,5 +88,12 @@ fn apply_scene_render_layers(
         commands.entity(entity).insert(layers.clone());
     }
 
-    commands.trigger(SceneLoaded{});
+    commands.trigger(SceneLoaded {});
+}
+
+fn gate_camera_input(
+    egui_input: Res<bevy_egui::input::EguiWantsInput>,
+    mut camera: Single<&mut FreeCameraState, With<MainCameraMarker>>,
+) {
+    camera.enabled = !egui_input.wants_any_keyboard_input();
 }

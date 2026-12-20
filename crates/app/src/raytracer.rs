@@ -1,16 +1,25 @@
 use bevy::prelude::*;
 
-pub struct Layer;
+use crate::capture::{MotionState, camera_recorder::Finish};
 
-impl Plugin for Layer {
+pub struct Plugin;
+
+impl bevy::app::Plugin for Plugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Settings>()
+        app.init_resource::<PluginState>()
+            .init_resource::<Settings>()
             .init_resource::<State>()
             .add_systems(Startup, setup)
             .add_systems(Update, update_state)
             .add_observer(on_start)
-            .add_observer(on_stop);
+            .add_observer(on_stop)
+            .add_observer(on_recording_finished);
     }
+}
+
+#[derive(Default, Resource)]
+struct PluginState {
+    recorded_frames: Vec<MotionState>,
 }
 
 #[derive(Default, Clone, Resource)]
@@ -69,8 +78,7 @@ fn setup(mut settings: ResMut<Settings>) {
     settings.render_batch_name = "Batch_1".to_string();
 }
 
-fn update_state() {
-}
+fn update_state() {}
 
 fn on_start(start: On<Start>) {
     info!("Tried to start rendering");
@@ -78,4 +86,8 @@ fn on_start(start: On<Start>) {
 
 fn on_stop(_: On<Stop>) {
     info!("Tried to stop rendering");
+}
+
+fn on_recording_finished(event: On<Finish>, mut raytracer_plugin_state: ResMut<PluginState>) {
+    raytracer_plugin_state.recorded_frames = event.frames.clone();
 }

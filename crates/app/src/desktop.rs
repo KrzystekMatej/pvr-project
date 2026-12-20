@@ -3,10 +3,11 @@ use bevy::{
     prelude::*,
     window::{PresentMode, WindowTheme},
 };
+use bevy_egui::input::egui_wants_any_keyboard_input;
 
-pub struct Layer;
+pub struct Plugin;
 
-impl Plugin for Layer {
+impl bevy::app::Plugin for Plugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             DefaultPlugins.set(WindowPlugin {
@@ -29,7 +30,13 @@ impl Plugin for Layer {
             LogDiagnosticsPlugin::default(),
             FrameTimeDiagnosticsPlugin::default(),
         ))
-        .add_systems(Update, (toggle_vsync, make_visible));
+        .add_systems(
+            Update,
+            (
+                toggle_vsync.run_if(not(egui_wants_any_keyboard_input)),
+                make_visible,
+            ),
+        );
     }
 }
 

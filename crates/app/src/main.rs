@@ -8,11 +8,13 @@ use bevy::app::App;
 
 fn main() {
     App::new()
-        .add_plugins(desktop::Layer)
-        .add_plugins(capture::camera_recorder::Layer)
-        .add_plugins(raytracer::Layer)
-        .add_plugins(scene::Layer)
-        .add_plugins(preview::Layer)
-        .add_plugins(ui::render::Layer)
+        .add_plugins((
+            desktop::Plugin,
+            capture::camera_recorder::Plugin,
+            raytracer::Plugin,
+            scene::Plugin,
+            preview::Plugin,
+            ui::render::Plugin,
+        ))
         .run();
 }
