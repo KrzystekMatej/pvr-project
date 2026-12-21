@@ -1,10 +1,10 @@
-use std::time::Duration;
 use super::{Plugin, PluginState};
 use crate::{
     capture::{MotionRecorder, camera_recorder},
     scene::MainCameraMarker,
 };
 use bevy::prelude::*;
+use std::time::Duration;
 
 fn create_app_with_running_recorder(target_fps: u32) -> (App, Entity) {
     let mut app = App::new();
