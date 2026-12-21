@@ -1,4 +1,6 @@
 use bevy::prelude::*;
+#[cfg(test)]
+mod tests;
 
 use crate::capture::{MotionState, camera_recorder::Finish};
 
@@ -10,7 +12,7 @@ impl bevy::app::Plugin for Plugin {
             .init_resource::<Settings>()
             .init_resource::<State>()
             .add_systems(Startup, setup)
-            .add_systems(Update, update_state)
+            .add_systems(PostUpdate, update_state)
             .add_observer(on_start)
             .add_observer(on_stop)
             .add_observer(on_recording_finished);
