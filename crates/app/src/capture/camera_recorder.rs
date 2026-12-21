@@ -2,7 +2,7 @@ use bevy::prelude::*;
 
 use crate::{
     capture::motion_recorder::{self, MotionRecorder, MotionState},
-    scene::{MainCameraMarker, SceneLoaded},
+    scene::MainCameraMarker,
 };
 
 pub struct Plugin;
@@ -10,10 +10,12 @@ pub struct Plugin;
 impl bevy::app::Plugin for Plugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(motion_recorder::Plugin)
+            .register_required_components_with::<MainCameraMarker, MotionRecorder>(
+                MotionRecorder::new,
+            )
             .init_resource::<Settings>()
             .init_resource::<State>()
-            .add_systems(Update, update_state)
-            .add_observer(add_camera_recorder)
+            .add_systems(PostUpdate, update_state)
             .add_observer(on_start)
             .add_observer(on_stop);
     }
@@ -94,17 +96,6 @@ fn update_state(
 ) {
     state.phase = camera_recorder.phase().into();
     state.done_frames = camera_recorder.samples().len();
-}
-
-fn add_camera_recorder(
-    _: On<SceneLoaded>,
-    mut commands: Commands,
-    camera_entity: Query<Entity, With<MainCameraMarker>>,
-) -> Result {
-    commands
-        .entity(camera_entity.single().error()?)
-        .insert(MotionRecorder::new());
-    Ok(())
 }
 
 fn on_stop(
