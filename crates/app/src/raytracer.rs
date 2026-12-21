@@ -31,6 +31,10 @@ pub struct Settings {
 }
 
 #[derive(Default, PartialEq, Eq)]
+#[expect(
+    dead_code,
+    reason = "Raytracer crate doesn't exist yet - phases are not used"
+)]
 pub enum Phase {
     #[default]
     Idle,
@@ -65,7 +69,7 @@ pub struct State {
 
 #[derive(Event)]
 pub struct Start {
-    pub settings: Settings,
+    pub _settings: Settings,
 }
 
 #[derive(Event)]
@@ -80,7 +84,7 @@ fn setup(mut settings: ResMut<Settings>) {
 
 fn update_state() {}
 
-fn on_start(start: On<Start>) {
+fn on_start(_start: On<Start>) {
     info!("Tried to start rendering");
 }
 

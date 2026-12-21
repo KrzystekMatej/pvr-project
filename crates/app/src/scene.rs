@@ -79,16 +79,18 @@ fn apply_scene_render_layers(
     children: Query<&Children>,
     render_layers: Query<&RenderLayers>,
     mut commands: Commands,
-) {
-    let Ok(layers) = render_layers.get(ready.entity) else {
-        return;
-    };
+) -> Result {
+    let layers = render_layers
+        .get(ready.entity)
+        .context("There are no render layers on the loaded scene")
+        .panic()?;
 
     for entity in children.iter_descendants(ready.entity) {
         commands.entity(entity).insert(layers.clone());
     }
 
     commands.trigger(SceneLoaded {});
+    Ok(())
 }
 
 fn gate_camera_input(

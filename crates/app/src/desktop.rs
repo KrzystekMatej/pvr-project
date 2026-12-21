@@ -40,13 +40,16 @@ impl bevy::app::Plugin for Plugin {
     }
 }
 
-fn make_visible(mut window: Single<&mut Window>, frames: Res<FrameCount>) {
+fn make_visible(mut window: Query<&mut Window>, frames: Res<FrameCount>) -> Result {
+    let mut window = window.single_mut().panic()?;
     if frames.0 == 3 {
         window.visible = true;
     }
+    Ok(())
 }
 
-fn toggle_vsync(input: Res<ButtonInput<KeyCode>>, mut window: Single<&mut Window>) {
+fn toggle_vsync(input: Res<ButtonInput<KeyCode>>, mut window: Query<&mut Window>) -> Result {
+    let mut window = window.single_mut().error()?;
     if (input.pressed(KeyCode::ControlRight) || input.pressed(KeyCode::ControlLeft))
         && input.just_pressed(KeyCode::KeyV)
     {
@@ -57,4 +60,5 @@ fn toggle_vsync(input: Res<ButtonInput<KeyCode>>, mut window: Single<&mut Window
         };
         info!("PRESENT_MODE: {:?}", window.present_mode);
     }
+    Ok(())
 }

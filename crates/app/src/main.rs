@@ -4,9 +4,9 @@ mod preview;
 mod raytracer;
 mod scene;
 mod ui;
-use bevy::app::App;
+use bevy::app::{App, AppExit};
 
-fn main() {
+fn main() -> AppExit {
     App::new()
         .add_plugins((
             desktop::Plugin,
@@ -16,5 +16,5 @@ fn main() {
             preview::Plugin,
             ui::render::Plugin,
         ))
-        .run();
+        .run()
 }

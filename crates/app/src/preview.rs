@@ -59,11 +59,13 @@ fn assign_camera_render_target(
     _: On<SceneLoaded>,
     render_target: Res<RenderTarget>,
     mut commands: Commands,
-    camera_entity: Single<Entity, With<MainCameraMarker>>,
-) {
+    camera_entity: Query<Entity, With<MainCameraMarker>>,
+) -> Result {
+    let camera_entity = camera_entity.single().error()?;
     commands
-        .entity(camera_entity.into_inner())
+        .entity(camera_entity)
         .insert(camera::RenderTarget::Image(
             render_target.handle.clone().into(),
         ));
+    Ok(())
 }

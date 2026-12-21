@@ -2,6 +2,7 @@ use crate::capture::camera_recorder;
 use crate::preview;
 use crate::raytracer;
 use crate::ui::scene_display;
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::render::render_resource::Extent3d;
 use bevy_egui::EguiGlobalSettings;
@@ -32,6 +33,15 @@ fn setup(mut commands: Commands) {
     commands.spawn((Camera2d, PrimaryEguiContext));
 }
 
+#[derive(SystemParam)]
+struct SubsystemParams<'w> {
+    recorder_settings: ResMut<'w, camera_recorder::Settings>,
+    recorder_state: Res<'w, camera_recorder::State>,
+
+    raytracer_settings: ResMut<'w, raytracer::Settings>,
+    raytracer_state: Res<'w, raytracer::State>,
+}
+
 fn render_ui(
     mut contexts: EguiContexts,
     mut commands: Commands,
@@ -39,10 +49,7 @@ fn render_ui(
     preview_target: Res<preview::RenderTarget>,
     mut images: ResMut<Assets<Image>>,
     time: Res<Time<Real>>,
-    mut recorder_settings: ResMut<camera_recorder::Settings>,
-    recorder_state: Res<camera_recorder::State>,
-    mut raytracer_settings: ResMut<raytracer::Settings>,
-    raytracer_state: Res<raytracer::State>,
+    mut subsystem_params: SubsystemParams<'_>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
 
@@ -54,30 +61,31 @@ fn render_ui(
             .max_rect(ctx.content_rect()),
     );
 
+    let mut preview_image = images
+        .get_mut(preview_target.id())
+        .ok_or("Preview render target image is missing")
+        .panic()?;
+
     side_panel(
         &mut ui,
         &mut display_settings,
-        images
-            .get(preview_target.id())
-            .map(|image| image.size())
-            .unwrap(),
+        preview_image.size(),
         &time,
-        &mut recorder_settings,
-        &recorder_state,
-        &mut raytracer_settings,
-        &raytracer_state,
+        &mut subsystem_params,
     );
+
+    let texture_id = contexts
+        .image_id(preview_target.id())
+        .ok_or("Preview render target is missing egui texture")
+        .panic()?;
+
     central_panel(
         &mut ui,
         &mut commands,
-        contexts.image_id(preview_target.id()).unwrap(),
-        preview_target.id(),
-        &mut images,
-        &recorder_settings,
-        &recorder_state,
-        &raytracer_settings,
-        &raytracer_state,
+        texture_id,
+        &mut preview_image,
         &mut display_settings,
+        &mut subsystem_params,
     );
     Ok(())
 }
@@ -87,10 +95,7 @@ fn side_panel(
     display_settings: &mut scene_display::Settings,
     display_size: UVec2,
     time: &Time<Real>,
-    recorder_settings: &mut camera_recorder::Settings,
-    recorder_state: &camera_recorder::State,
-    raytracer_settings: &mut raytracer::Settings,
-    raytracer_state: &raytracer::State,
+    subsystem_params: &mut SubsystemParams<'_>,
 ) {
     egui::Panel::right("side_panel")
         .resizable(true)
@@ -104,8 +109,16 @@ fn side_panel(
                 .scroll_bar_visibility(ScrollBarVisibility::VisibleWhenNeeded)
                 .show(ui, |ui| {
                     display_frame(ui, display_settings, display_size, time);
-                    camera_recorder_frame(ui, recorder_settings, recorder_state);
-                    raytracer_frame(ui, raytracer_settings, raytracer_state);
+                    camera_recorder_frame(
+                        ui,
+                        &mut subsystem_params.recorder_settings,
+                        &subsystem_params.recorder_state,
+                    );
+                    raytracer_frame(
+                        ui,
+                        &mut subsystem_params.raytracer_settings,
+                        &subsystem_params.raytracer_state,
+                    );
                     ui.take_available_width();
                 });
         });
@@ -400,40 +413,26 @@ fn central_panel(
     ui: &mut egui::Ui,
     commands: &mut Commands,
     texture_id: TextureId,
-    image_id: AssetId<Image>,
-    images: &mut Assets<Image>,
-    recorder_settings: &camera_recorder::Settings,
-    recorder_state: &camera_recorder::State,
-    raytracer_settings: &raytracer::Settings,
-    raytracer_state: &raytracer::State,
+    preview_image: &mut Image,
     display_settings: &mut scene_display::Settings,
+    subsystem_params: &mut SubsystemParams<'_>,
 ) {
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE)
         .show(ui, |ui| {
-            control_frame(
-                ui,
-                commands,
-                recorder_settings,
-                recorder_state,
-                raytracer_settings,
-                raytracer_state,
-            );
-            scene_frame(ui, texture_id, image_id, images, display_settings);
+            control_frame(ui, commands, subsystem_params);
+            scene_frame(ui, texture_id, preview_image, display_settings);
         });
 }
 
 fn control_frame(
     ui: &mut egui::Ui,
     commands: &mut Commands,
-    recorder_settings: &camera_recorder::Settings,
-    recorder_state: &camera_recorder::State,
-    raytracer_settings: &raytracer::Settings,
-    raytracer_state: &raytracer::State,
+    subsystem_params: &mut SubsystemParams<'_>,
 ) {
-    let recorder_running = recorder_state.phase == camera_recorder::Phase::Active;
-    let raytracer_running = raytracer_state.phase == raytracer::Phase::Active
-        || raytracer_state.phase == raytracer::Phase::Stopping;
+    let recorder_running = subsystem_params.recorder_state.phase == camera_recorder::Phase::Active;
+    let raytracer_running = subsystem_params.raytracer_state.phase == raytracer::Phase::Active
+        || subsystem_params.raytracer_state.phase == raytracer::Phase::Stopping;
     let recorder_button_label = if recorder_running {
         "Stop Recording"
     } else {
@@ -462,7 +461,7 @@ fn control_frame(
                         commands.trigger(camera_recorder::Stop {});
                     } else {
                         commands.trigger(camera_recorder::Start {
-                            settings: recorder_settings.clone(),
+                            settings: subsystem_params.recorder_settings.clone(),
                         });
                     }
                 }
@@ -477,7 +476,7 @@ fn control_frame(
                         commands.trigger(raytracer::Stop {});
                     } else {
                         commands.trigger(raytracer::Start {
-                            settings: raytracer_settings.clone(),
+                            _settings: subsystem_params.raytracer_settings.clone(),
                         });
                     }
                 }
@@ -488,8 +487,7 @@ fn control_frame(
 fn scene_frame(
     ui: &mut egui::Ui,
     texture_id: TextureId,
-    image_id: AssetId<Image>,
-    images: &mut Assets<Image>,
+    preview_image: &mut Image,
     display_settings: &mut scene_display::Settings,
 ) {
     egui::CentralPanel::default()
@@ -517,10 +515,8 @@ fn scene_frame(
                 depth_or_array_layers: 1,
             };
 
-            if let Some(mut image) = images.get_mut(image_id)
-                && image.texture_descriptor.size != new_size
-            {
-                image.resize(new_size);
+            if preview_image.texture_descriptor.size != new_size {
+                preview_image.resize(new_size);
             }
             let rect = egui::Rect::from_center_size(available.center(), size);
             let texture = egui::load::SizedTexture::new(texture_id, size);

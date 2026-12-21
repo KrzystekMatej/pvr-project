@@ -103,7 +103,7 @@ fn add_camera_recorder(
     camera_entity: Query<Entity, With<MainCameraMarker>>,
 ) -> Result {
     commands
-        .entity(camera_entity.single()?)
+        .entity(camera_entity.single().error()?)
         .insert(MotionRecorder::new(1.0 / settings.target_fps as f32));
     Ok(())
 }
@@ -113,8 +113,8 @@ fn on_stop(
     mut commands: Commands,
     mut camera_recorder: Query<&mut MotionRecorder, With<MainCameraMarker>>,
 ) -> Result {
-    let mut camera_recorder = camera_recorder.single_mut()?;
-    camera_recorder.stop()?;
+    let mut camera_recorder = camera_recorder.single_mut().error()?;
+    camera_recorder.stop().error()?;
     let frames = camera_recorder.resample_motion();
     commands.trigger(Finish { frames });
     Ok(())
@@ -125,7 +125,7 @@ fn on_start(
     mut camera_recorder: Query<&mut MotionRecorder, With<MainCameraMarker>>,
     mut settings: ResMut<Settings>,
 ) -> Result {
-    let mut camera_recorder = camera_recorder.single_mut()?;
+    let mut camera_recorder = camera_recorder.single_mut().error()?;
     let target_fps = Settings::clamp_fps(start_event.settings.target_fps);
     if target_fps != start_event.settings.target_fps {
         warn!(
@@ -135,6 +135,6 @@ fn on_start(
     }
 
     settings.target_fps = target_fps;
-    camera_recorder.start(1.0 / target_fps as f32)?;
+    camera_recorder.start(1.0 / target_fps as f32).error()?;
     Ok(())
 }
