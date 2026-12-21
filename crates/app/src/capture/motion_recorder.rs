@@ -29,8 +29,9 @@ pub struct MotionSample {
     pub time: f32,
 }
 
-#[derive(PartialEq, Eq, Clone, Copy)]
+#[derive(Default, PartialEq, Eq, Clone, Copy, Debug)]
 pub enum Phase {
+    #[default]
     Idle,
     Start,
     Active,
@@ -46,8 +47,10 @@ pub struct MotionRecorder {
     samples: Vec<MotionSample>,
 }
 
-#[derive(Debug, Error)]
+#[derive(PartialEq, Eq, Debug, Error)]
 pub enum MotionRecorderError {
+    #[error("Sample interval has to be positive")]
+    SampleIntervalNotPositive,
     #[error("Motion recorder is in use!")]
     RecorderAlreadyInUse,
     #[error("Only active motion recorders can be stopped!")]
@@ -55,12 +58,12 @@ pub enum MotionRecorderError {
 }
 
 impl MotionRecorder {
-    pub fn new(sample_interval: f32) -> Self {
+    pub fn new() -> Self {
         Self {
-            sample_interval,
+            sample_interval: 0.0,
             phase: Phase::Idle,
             elapsed_time: 0.0,
-            next_sample_time: sample_interval,
+            next_sample_time: 0.0,
             samples: Vec::new(),
         }
     }
@@ -74,6 +77,10 @@ impl MotionRecorder {
     }
 
     pub fn start(&mut self, sample_interval: f32) -> Result<(), MotionRecorderError> {
+        if sample_interval <= 0.0 {
+            return Err(MotionRecorderError::SampleIntervalNotPositive);
+        }
+
         if self.phase == Phase::Idle || self.phase == Phase::Finished {
             self.sample_interval = sample_interval;
             self.phase = Phase::Start;
@@ -91,8 +98,6 @@ impl MotionRecorder {
     }
 
     pub fn resample_motion(&self) -> Vec<MotionState> {
-        debug_assert!(self.sample_interval > 0.0);
-
         if self.samples.is_empty() {
             return Vec::new();
         }
@@ -176,6 +181,130 @@ fn update_motion_recorders(time: Res<Time>, query: Query<(&mut MotionRecorder, &
             });
             recorder.next_sample_time =
                 (recorder.expected_sample_count() + 1) as f32 * recorder.sample_interval;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::{app::App, ecs::entity::Entity};
+    use std::time::Duration;
+
+    fn test_app() -> App {
+        let mut app = App::new();
+        app.init_resource::<Time>().add_plugins(Plugin);
+        app
+    }
+
+    fn spawn_recorder(app: &mut App, interval: f32, transform: Transform) -> Entity {
+        let mut recorder = MotionRecorder::new();
+        recorder.start(interval).unwrap();
+        app.world_mut().spawn((recorder, transform)).id()
+    }
+
+    fn advance(app: &mut App, milliseconds: u64) {
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_millis(milliseconds));
+        app.update();
+    }
+
+    fn recorder(app: &App, entity: Entity) -> &MotionRecorder {
+        app.world().get::<MotionRecorder>(entity).unwrap()
+    }
+
+    mod lifecycle {
+        use super::*;
+
+        #[test]
+        fn nonpositive_interval() {
+            let mut recorder = MotionRecorder::new();
+            for interval in [0.0, -1.0] {
+                assert_eq!(
+                    recorder.start(interval),
+                    Err(MotionRecorderError::SampleIntervalNotPositive)
+                );
+                assert_eq!(recorder.phase(), Phase::Idle);
+            }
+        }
+
+        #[test]
+        fn stop_before_activation_and_repeated_start() {
+            let mut recorder = MotionRecorder::new();
+            assert_eq!(recorder.stop(), Err(MotionRecorderError::RecorderNotActive));
+            recorder.start(0.25).unwrap();
+            assert_eq!(recorder.stop(), Err(MotionRecorderError::RecorderNotActive));
+            assert_eq!(
+                recorder.start(1.0),
+                Err(MotionRecorderError::RecorderAlreadyInUse)
+            );
+            assert_eq!(recorder.phase(), Phase::Start);
+        }
+
+        #[test]
+        fn bevy_update() {
+            let mut app = test_app();
+            let entity = spawn_recorder(&mut app, 0.25, Transform::IDENTITY);
+            app.update();
+            {
+                let mut active = app.world_mut().get_mut::<MotionRecorder>(entity).unwrap();
+                assert_eq!(active.phase(), Phase::Active);
+                assert_eq!(
+                    active.start(1.0),
+                    Err(MotionRecorderError::RecorderAlreadyInUse)
+                );
+            }
+            advance(&mut app, 250);
+            {
+                let mut active = app.world_mut().get_mut::<MotionRecorder>(entity).unwrap();
+                active.stop().unwrap();
+                assert_eq!(active.phase(), Phase::Finished);
+                assert_eq!(active.stop(), Err(MotionRecorderError::RecorderNotActive));
+            }
+
+            advance(&mut app, 500);
+            let samples = recorder(&app, entity).samples();
+            assert_eq!(samples.len(), 2);
+            assert_eq!(samples[1].time, 0.25);
+        }
+    }
+
+    mod resampling {
+        use super::*;
+
+        fn frame_count(interval: f32, sample_times: &[f32]) -> usize {
+            let mut recorder = MotionRecorder::new();
+            recorder.start(interval).unwrap();
+            for &time in sample_times {
+                recorder.samples.push(MotionSample {
+                    time,
+                    state: MotionState {
+                        translation: Vec3::ZERO,
+                        rotation: Quat::IDENTITY,
+                    },
+                });
+            }
+            recorder.resample_motion().len()
+        }
+
+        #[test]
+        fn empty_and_single_sample_recordings() {
+            assert_eq!(frame_count(0.5, &[]), 0);
+            assert_eq!(frame_count(0.5, &[0.0]), 1);
+        }
+
+        #[test]
+        fn includes_the_first_frame_and_each_complete_interval() {
+            assert_eq!(frame_count(0.5, &[0.0, 0.25]), 1);
+            assert_eq!(frame_count(0.5, &[0.0, 1.0]), 3);
+            assert_eq!(frame_count(0.5, &[0.0, 1.25]), 3);
+        }
+
+        #[test]
+        fn extra_samples_between_endpoints_preserve_frame_count() {
+            assert_eq!(frame_count(0.5, &[0.0, 2.0]), 5);
+            assert_eq!(frame_count(0.5, &[0.0, 1.25, 1.5, 2.0]), 5);
         }
     }
 }

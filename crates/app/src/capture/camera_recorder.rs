@@ -98,13 +98,12 @@ fn update_state(
 
 fn add_camera_recorder(
     _: On<SceneLoaded>,
-    settings: Res<Settings>,
     mut commands: Commands,
     camera_entity: Query<Entity, With<MainCameraMarker>>,
 ) -> Result {
     commands
         .entity(camera_entity.single().error()?)
-        .insert(MotionRecorder::new(1.0 / settings.target_fps as f32));
+        .insert(MotionRecorder::new());
     Ok(())
 }
 
