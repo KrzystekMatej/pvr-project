@@ -7,11 +7,8 @@ license.workspace = true
 [dependencies]
 raytracer = { path = "../raytracer" }
 
-env_logger.workspace = true
-log.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
-serde.workspace = true
 egui_extras.workspace = true
 
 bevy.workspace = true
