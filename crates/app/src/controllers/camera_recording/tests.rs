@@ -1,17 +1,16 @@
-use std::time::Duration;
-
-use super::{camera_recorder, motion_recorder::MotionRecorder};
+use super::{Phase, Plugin, Settings, Start, Status, Stop};
+use crate::motion_recorder::MotionRecorder;
 use crate::scene::MainCameraMarker;
 use bevy::prelude::*;
+use std::time::Duration;
 
 fn create_app_with_running_recorder(target_fps: u32) -> App {
     let mut app = App::new();
-    app.init_resource::<Time>()
-        .add_plugins(camera_recorder::Plugin);
+    app.init_resource::<Time>().add_plugins(Plugin);
     app.world_mut()
         .spawn((MainCameraMarker, Transform::IDENTITY));
-    app.world_mut().trigger(camera_recorder::Start {
-        settings: camera_recorder::Settings { target_fps },
+    app.world_mut().trigger(Start {
+        settings: Settings { target_fps },
     });
     app.update();
     app
@@ -21,20 +20,15 @@ fn create_app_with_running_recorder(target_fps: u32) -> App {
 fn start_camera_recorder() {
     let app = create_app_with_running_recorder(60);
 
-    let state = app.world().resource::<camera_recorder::State>();
-    assert!(state.phase == camera_recorder::Phase::Active);
-    assert_eq!(state.done_frames, 1);
-    assert_eq!(
-        app.world()
-            .resource::<camera_recorder::Settings>()
-            .target_fps,
-        60
-    );
+    let status = app.world().resource::<Status>();
+    assert!(status.phase == Phase::Active);
+    assert_eq!(status.recorded_frames, 1);
+    assert_eq!(app.world().resource::<Settings>().target_fps, 60);
 }
 
 #[test]
 fn start_clamps_target_fps() {
-    use camera_recorder::Settings;
+    use Settings;
 
     for (requested, expected) in [
         (0, Settings::MIN_TARGET_FPS),
@@ -42,22 +36,22 @@ fn start_clamps_target_fps() {
     ] {
         let app = create_app_with_running_recorder(requested);
         assert_eq!(app.world().resource::<Settings>().target_fps, expected);
-        let state = app.world().resource::<camera_recorder::State>();
-        assert!(state.phase == camera_recorder::Phase::Active);
+        let status = app.world().resource::<Status>();
+        assert!(status.phase == Phase::Active);
     }
 }
 
 #[test]
 fn stop_camera_recorder() {
     let mut app = create_app_with_running_recorder(60);
-    let frames_before_stop = app.world().resource::<camera_recorder::State>().done_frames;
+    let frames_before_stop = app.world().resource::<Status>().recorded_frames;
 
-    app.world_mut().trigger(camera_recorder::Stop {});
+    app.world_mut().trigger(Stop {});
     advance_app_time(&mut app, 100);
 
-    let state = app.world().resource::<camera_recorder::State>();
-    assert!(state.phase == camera_recorder::Phase::Finished);
-    assert_eq!(state.done_frames, frames_before_stop);
+    let status = app.world().resource::<Status>();
+    assert!(status.phase == Phase::Finished);
+    assert_eq!(status.recorded_frames, frames_before_stop);
 }
 
 fn main_camera_recorder(app: &mut App) -> &MotionRecorder {
@@ -83,8 +77,8 @@ fn record_more_frames() {
     for milliseconds in [20, 50, 100] {
         advance_app_time(&mut app, milliseconds);
         let sample_count = main_camera_recorder(&mut app).samples().len();
-        let state = app.world().resource::<camera_recorder::State>();
-        assert_eq!(state.done_frames, sample_count);
+        let status = app.world().resource::<Status>();
+        assert_eq!(status.recorded_frames, sample_count);
     }
 
     assert!(main_camera_recorder(&mut app).samples().len() > initial_count);

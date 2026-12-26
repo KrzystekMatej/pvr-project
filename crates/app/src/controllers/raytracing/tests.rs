@@ -1,7 +1,7 @@
-use super::{Plugin, PluginState};
+use super::{Plugin, Runtime};
+
 use crate::{
-    capture::{MotionRecorder, camera_recorder},
-    scene::MainCameraMarker,
+    controllers::camera_recording, motion_recorder::MotionRecorder, scene::MainCameraMarker,
 };
 use bevy::prelude::*;
 use std::time::Duration;
@@ -9,13 +9,15 @@ use std::time::Duration;
 fn create_app_with_running_recorder(target_fps: u32) -> (App, Entity) {
     let mut app = App::new();
     app.init_resource::<Time>()
-        .add_plugins((camera_recorder::Plugin, Plugin));
+        .init_resource::<bevy_egui::EguiUserTextures>()
+        .init_resource::<Assets<Image>>()
+        .add_plugins((camera_recording::Plugin, Plugin));
     let camera = app
         .world_mut()
         .spawn((MainCameraMarker, Transform::IDENTITY))
         .id();
-    app.world_mut().trigger(camera_recorder::Start {
-        settings: camera_recorder::Settings { target_fps },
+    app.world_mut().trigger(camera_recording::Start {
+        settings: camera_recording::Settings { target_fps },
     });
     app.update();
     (app, camera)
@@ -41,17 +43,12 @@ fn camera_frames_stored_on_finish() {
         .unwrap()
         .resample_motion();
     assert!(expected_frames.len() > 1);
-    assert!(
-        app.world()
-            .resource::<PluginState>()
-            .recorded_frames
-            .is_empty()
-    );
+    assert!(app.world().resource::<Runtime>().recorded_frames.is_empty());
 
-    app.world_mut().trigger(camera_recorder::Stop {});
+    app.world_mut().trigger(camera_recording::Stop {});
     app.update();
 
-    let recorded_frames = &app.world().resource::<PluginState>().recorded_frames;
+    let recorded_frames = &app.world().resource::<Runtime>().recorded_frames;
     assert_eq!(recorded_frames.len(), expected_frames.len());
     for (recorded, expected) in recorded_frames.iter().zip(expected_frames) {
         assert_eq!(recorded.translation, expected.translation);

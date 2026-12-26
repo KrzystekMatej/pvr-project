@@ -1,7 +1,8 @@
-use crate::capture::camera_recorder;
+use crate::controllers;
 use crate::preview;
-use crate::raytracer;
+use crate::render_target;
 use crate::ui::scene_display;
+use crate::ui::scene_display::ViewMode;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::render::render_resource::Extent3d;
@@ -25,7 +26,7 @@ impl bevy::app::Plugin for Plugin {
             })
             .init_resource::<scene_display::Settings>()
             .add_systems(Startup, setup)
-            .add_systems(EguiPrimaryContextPass, render_ui);
+            .add_systems(EguiPrimaryContextPass, update);
     }
 }
 
@@ -34,22 +35,46 @@ fn setup(mut commands: Commands) {
 }
 
 #[derive(SystemParam)]
-struct SubsystemParams<'w> {
-    recorder_settings: ResMut<'w, camera_recorder::Settings>,
-    recorder_state: Res<'w, camera_recorder::State>,
-
-    raytracer_settings: ResMut<'w, raytracer::Settings>,
-    raytracer_state: Res<'w, raytracer::State>,
+struct Raytracing<'w> {
+    settings: ResMut<'w, controllers::raytracing::Settings>,
+    status: Res<'w, controllers::raytracing::Status>,
 }
 
-fn render_ui(
+#[derive(SystemParam)]
+struct CameraRecording<'w> {
+    settings: ResMut<'w, controllers::camera_recording::Settings>,
+    status: Res<'w, controllers::camera_recording::Status>,
+}
+
+#[derive(SystemParam)]
+struct Controllers<'w> {
+    raytracing: Raytracing<'w>,
+    camera_recording: CameraRecording<'w>,
+}
+
+#[derive(SystemParam)]
+struct DisplayTargets<'w> {
+    preview_target: Res<'w, render_target::Image<preview::TargetMarker>>,
+    raytraced_target: Res<'w, render_target::Image<controllers::raytracing::TargetMarker>>,
+}
+
+impl<'w> DisplayTargets<'w> {
+    pub fn handle(&self, view_mode: ViewMode) -> Handle<Image> {
+        match view_mode {
+            ViewMode::LivePreview => self.preview_target.handle.clone(),
+            ViewMode::RayTracedOutput => self.raytraced_target.handle.clone(),
+        }
+    }
+}
+
+fn update(
     mut contexts: EguiContexts,
     mut commands: Commands,
-    mut display_settings: ResMut<scene_display::Settings>,
-    preview_target: Res<preview::RenderTarget>,
-    mut images: ResMut<Assets<Image>>,
     time: Res<Time<Real>>,
-    mut subsystem_params: SubsystemParams<'_>,
+    mut display_settings: ResMut<scene_display::Settings>,
+    display_targets: DisplayTargets<'_>,
+    mut images: ResMut<Assets<Image>>,
+    mut controllers: Controllers<'_>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
 
@@ -61,41 +86,43 @@ fn render_ui(
             .max_rect(ctx.content_rect()),
     );
 
-    let mut preview_image = images
-        .get_mut(preview_target.id())
-        .ok_or("Preview render target image is missing")
+    let target_id = display_targets.handle(display_settings.view_mode).id();
+
+    let mut target_image = images
+        .get_mut(target_id)
+        .ok_or("Selected render target image is missing")
         .panic()?;
 
     side_panel(
         &mut ui,
-        &mut display_settings,
-        preview_image.size(),
         &time,
-        &mut subsystem_params,
+        &mut display_settings,
+        target_image.size(),
+        &mut controllers,
     );
 
     let texture_id = contexts
-        .image_id(preview_target.id())
-        .ok_or("Preview render target is missing egui texture")
+        .image_id(target_id)
+        .ok_or("Selected render target has no registered egui texture")
         .panic()?;
 
     central_panel(
         &mut ui,
         &mut commands,
-        texture_id,
-        &mut preview_image,
         &mut display_settings,
-        &mut subsystem_params,
+        &mut target_image,
+        texture_id,
+        &mut controllers,
     );
     Ok(())
 }
 
 fn side_panel(
     ui: &mut egui::Ui,
+    time: &Time<Real>,
     display_settings: &mut scene_display::Settings,
     display_size: UVec2,
-    time: &Time<Real>,
-    subsystem_params: &mut SubsystemParams<'_>,
+    controllers: &mut Controllers<'_>,
 ) {
     egui::Panel::right("side_panel")
         .resizable(true)
@@ -108,16 +135,13 @@ fn side_panel(
                 .auto_shrink(false)
                 .scroll_bar_visibility(ScrollBarVisibility::VisibleWhenNeeded)
                 .show(ui, |ui| {
-                    display_frame(ui, display_settings, display_size, time);
-                    camera_recorder_frame(
+                    display_frame(ui, time, display_settings, display_size);
+                    camera_recording_frame(ui, &mut controllers.camera_recording);
+                    raytracing_frame(
                         ui,
-                        &mut subsystem_params.recorder_settings,
-                        &subsystem_params.recorder_state,
-                    );
-                    raytracer_frame(
-                        ui,
-                        &mut subsystem_params.raytracer_settings,
-                        &subsystem_params.raytracer_state,
+                        display_settings,
+                        display_size,
+                        &mut controllers.raytracing,
                     );
                     ui.take_available_width();
                 });
@@ -126,9 +150,9 @@ fn side_panel(
 
 fn display_frame(
     ui: &mut egui::Ui,
+    time: &Time<Real>,
     display_settings: &mut scene_display::Settings,
     display_size: UVec2,
-    time: &Time<Real>,
 ) {
     CollapsingHeader::new("Display")
         .default_open(true)
@@ -136,7 +160,7 @@ fn display_frame(
         .show(ui, |ui| {
             Frame::group(ui.style()).show(ui, |ui| {
                 TableBuilder::new(ui)
-                    .id_salt("display_info_table")
+                    .id_salt("display.info.table")
                     .vscroll(false)
                     .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
                     .column(Column::auto().at_least(140.0))
@@ -161,7 +185,7 @@ fn display_frame(
                         });
                         body.row(24.0, |mut row| {
                             row.col(|ui| {
-                                ui.label("Aspect:");
+                                ui.label("Aspect ratio:");
                             });
                             row.col(|ui| {
                                 let aspect = display_size.x as f32 / display_size.y as f32;
@@ -188,7 +212,7 @@ fn display_frame(
             });
             Frame::group(ui.style()).show(ui, |ui| {
                 TableBuilder::new(ui)
-                    .id_salt("display_settings_table")
+                    .id_salt("display.settings.table")
                     .vscroll(false)
                     .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
                     .column(Column::remainder())
@@ -225,18 +249,25 @@ fn display_frame(
         });
 }
 
-fn camera_recorder_frame(
+fn drag_value_aligned_left<T: egui::emath::Numeric>(
     ui: &mut egui::Ui,
-    settings: &mut camera_recorder::Settings,
-    state: &camera_recorder::State,
-) {
+    value: &mut T,
+) -> egui::Response {
+    ui.with_layout(
+        egui::Layout::left_to_right(egui::Align::Center).with_main_align(egui::Align::Min),
+        |ui| ui.add(egui::DragValue::new(value)),
+    )
+    .inner
+}
+
+fn camera_recording_frame(ui: &mut egui::Ui, camera_recording: &mut CameraRecording<'_>) {
     CollapsingHeader::new("Camera Recording")
         .default_open(true)
         .show_background(true)
         .show(ui, |ui| {
             Frame::group(ui.style()).show(ui, |ui| {
                 TableBuilder::new(ui)
-                    .id_salt("recorder_info_table")
+                    .id_salt("camera_recording.status.table")
                     .vscroll(false)
                     .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
                     .column(Column::auto().at_least(140.0))
@@ -244,10 +275,10 @@ fn camera_recorder_frame(
                     .body(|mut body| {
                         body.row(24.0, |mut row| {
                             row.col(|ui| {
-                                ui.label("State:");
+                                ui.label("Phase:");
                             });
                             row.col(|ui| {
-                                ui.label(state.phase.label());
+                                ui.label(camera_recording.status.phase.label());
                             });
                         });
                         body.row(24.0, |mut row| {
@@ -255,7 +286,7 @@ fn camera_recorder_frame(
                                 ui.label("Recorded frames:");
                             });
                             row.col(|ui| {
-                                ui.label(state.done_frames.to_string());
+                                ui.label(camera_recording.status.recorded_frames.to_string());
                             });
                         });
                     });
@@ -263,7 +294,7 @@ fn camera_recorder_frame(
 
             Frame::group(ui.style()).show(ui, |ui| {
                 TableBuilder::new(ui)
-                    .id_salt("recorder_settings_table")
+                    .id_salt("camera_recording.settings.table")
                     .vscroll(false)
                     .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
                     .column(Column::auto().at_least(140.0))
@@ -271,31 +302,33 @@ fn camera_recorder_frame(
                     .body(|mut body| {
                         body.row(24.0, |mut row| {
                             row.col(|ui| {
-                                ui.label("Target FPS");
+                                ui.label("Target FPS:");
                             });
-                            let mut target_fps = settings.target_fps as f32;
                             row.col(|ui| {
-                                ui.add(egui::DragValue::new(&mut target_fps).speed(1.0));
+                                drag_value_aligned_left(
+                                    ui,
+                                    &mut camera_recording.settings.target_fps,
+                                );
                             });
-                            settings.target_fps = target_fps as u32;
                         });
                     });
             });
         });
 }
 
-fn raytracer_frame(
+fn raytracing_frame(
     ui: &mut egui::Ui,
-    settings: &mut raytracer::Settings,
-    state: &raytracer::State,
+    display_settings: &mut scene_display::Settings,
+    display_size: UVec2,
+    raytracing: &mut Raytracing<'_>,
 ) {
-    CollapsingHeader::new("Ray tracing")
+    CollapsingHeader::new("Ray Tracing")
         .default_open(true)
         .show_background(true)
         .show(ui, |ui| {
             Frame::group(ui.style()).show(ui, |ui| {
                 TableBuilder::new(ui)
-                    .id_salt("raytracer_info_table_0")
+                    .id_salt("raytracing.status.frames.table")
                     .vscroll(false)
                     .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
                     .column(Column::auto().at_least(140.0))
@@ -303,10 +336,10 @@ fn raytracer_frame(
                     .body(|mut body| {
                         body.row(24.0, |mut row| {
                             row.col(|ui| {
-                                ui.label("State:");
+                                ui.label("Phase:");
                             });
                             row.col(|ui| {
-                                ui.label(state.phase.label());
+                                ui.label(raytracing.status.phase.label());
                             });
                         });
                         body.row(24.0, |mut row| {
@@ -314,13 +347,18 @@ fn raytracer_frame(
                                 ui.label("Frames:");
                             });
                             row.col(|ui| {
-                                ui.label(format!("{} / {}", state.done_frames, state.total_frames));
+                                ui.label(format!(
+                                    "{} / {}",
+                                    raytracing.status.completed_frames,
+                                    raytracing.status.total_frames
+                                ));
                             });
                         });
                     });
 
-                let progress = if state.total_frames > 0 {
-                    state.done_frames as f32 / state.total_frames as f32
+                let progress = if raytracing.status.total_frames > 0 {
+                    raytracing.status.completed_frames as f32
+                        / raytracing.status.total_frames as f32
                 } else {
                     0.0
                 };
@@ -328,10 +366,10 @@ fn raytracer_frame(
                 ui.add(
                     egui::ProgressBar::new(progress)
                         .show_percentage()
-                        .animate(state.total_frames > 0),
+                        .animate(raytracing.status.total_frames > 0),
                 );
                 TableBuilder::new(ui)
-                    .id_salt("raytracer_info_table_1")
+                    .id_salt("raytracing.status.samples.table")
                     .vscroll(false)
                     .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
                     .column(Column::auto().at_least(140.0))
@@ -344,14 +382,16 @@ fn raytracer_frame(
                             row.col(|ui| {
                                 ui.label(format!(
                                     "{} / {}",
-                                    state.done_samples, state.total_samples
+                                    raytracing.status.completed_samples_in_frame,
+                                    raytracing.status.samples_per_frame
                                 ));
                             });
                         });
                     });
 
-                let progress = if state.total_samples > 0 {
-                    state.done_samples as f32 / state.total_samples as f32
+                let progress = if raytracing.status.samples_per_frame > 0 {
+                    raytracing.status.completed_samples_in_frame as f32
+                        / raytracing.status.samples_per_frame as f32
                 } else {
                     0.0
                 };
@@ -359,13 +399,13 @@ fn raytracer_frame(
                 ui.add(
                     egui::ProgressBar::new(progress)
                         .show_percentage()
-                        .animate(state.total_samples > 0),
+                        .animate(raytracing.status.samples_per_frame > 0),
                 );
             });
 
             Frame::group(ui.style()).show(ui, |ui| {
                 TableBuilder::new(ui)
-                    .id_salt("raytracer_settings_table")
+                    .id_salt("raytracing.settings.table")
                     .vscroll(false)
                     .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
                     .column(Column::auto().at_least(140.0))
@@ -373,37 +413,78 @@ fn raytracer_frame(
                     .body(|mut body| {
                         body.row(24.0, |mut row| {
                             row.col(|ui| {
+                                ui.label("Batch name:");
+                            });
+                            row.col(|ui| {
+                                ui.add(egui::TextEdit::singleline(
+                                    &mut raytracing.settings.render_batch_name,
+                                ));
+                            });
+                        });
+                        body.row(24.0, |mut row| {
+                            row.col(|ui| {
+                                ui.label("Width:");
+                            });
+
+                            if display_settings.sync_grid_with_display {
+                                row.col(|ui| {
+                                    ui.label(format!("{} px", display_size.x));
+                                });
+                            } else {
+                                row.col(|ui| {
+                                    drag_value_aligned_left(
+                                        ui,
+                                        &mut raytracing.settings.grid_size.x,
+                                    );
+                                });
+                            }
+                        });
+                        body.row(24.0, |mut row| {
+                            row.col(|ui| {
+                                ui.label("Height:");
+                            });
+
+                            if display_settings.sync_grid_with_display {
+                                row.col(|ui| {
+                                    ui.label(format!("{} px", display_size.y));
+                                });
+                            } else {
+                                row.col(|ui| {
+                                    drag_value_aligned_left(
+                                        ui,
+                                        &mut raytracing.settings.grid_size.y,
+                                    );
+                                });
+                            }
+                        });
+                        body.row(24.0, |mut row| {
+                            row.col(|ui| {
                                 ui.label("SPP:");
                             });
 
-                            let mut spp = settings.spp as f32;
                             row.col(|ui| {
-                                ui.add(egui::DragValue::new(&mut spp).speed(1.0));
+                                drag_value_aligned_left(ui, &mut raytracing.settings.spp);
                             });
-                            settings.spp = spp as u32;
                         });
                         body.row(24.0, |mut row| {
                             row.col(|ui| {
-                                ui.label("Path depth:");
-                            });
-                            let mut path_depth = settings.path_depth_limit as f32;
-                            row.col(|ui| {
-                                ui.add(egui::DragValue::new(&mut path_depth).speed(1.0));
-                            });
-                            settings.path_depth_limit = path_depth as u32;
-                        });
-                        body.row(24.0, |mut row| {
-                            row.col(|ui| {
-                                ui.label("Render name:");
+                                ui.label("Path depth limit:");
                             });
                             row.col(|ui| {
-                                ui.add(egui::TextEdit::singleline(&mut settings.render_batch_name));
+                                drag_value_aligned_left(
+                                    ui,
+                                    &mut raytracing.settings.path_depth_limit,
+                                );
                             });
                         });
                     });
                 ui.checkbox(
-                    &mut settings.use_next_event_estimation,
+                    &mut raytracing.settings.use_next_event_estimation,
                     "Next event estimation",
+                );
+                ui.checkbox(
+                    &mut display_settings.sync_grid_with_display,
+                    "Sync grid size with display",
                 );
             });
         });
@@ -412,33 +493,48 @@ fn raytracer_frame(
 fn central_panel(
     ui: &mut egui::Ui,
     commands: &mut Commands,
-    texture_id: TextureId,
-    preview_image: &mut Image,
     display_settings: &mut scene_display::Settings,
-    subsystem_params: &mut SubsystemParams<'_>,
+    target_image: &mut Image,
+    texture_id: TextureId,
+    controllers: &mut Controllers<'_>,
 ) {
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE)
         .show(ui, |ui| {
-            control_frame(ui, commands, subsystem_params);
-            scene_frame(ui, texture_id, preview_image, display_settings);
+            control_frame(
+                ui,
+                commands,
+                display_settings.sync_grid_with_display,
+                target_image.size(),
+                controllers,
+            );
+            scene_frame(
+                ui,
+                display_settings.lock_display_ratio,
+                target_image,
+                texture_id,
+            );
         });
 }
 
 fn control_frame(
     ui: &mut egui::Ui,
     commands: &mut Commands,
-    subsystem_params: &mut SubsystemParams<'_>,
+    sync_grid_with_display: bool,
+    display_size: UVec2,
+    controllers: &mut Controllers<'_>,
 ) {
-    let recorder_running = subsystem_params.recorder_state.phase == camera_recorder::Phase::Active;
-    let raytracer_running = subsystem_params.raytracer_state.phase == raytracer::Phase::Active
-        || subsystem_params.raytracer_state.phase == raytracer::Phase::Stopping;
-    let recorder_button_label = if recorder_running {
+    let is_recording =
+        controllers.camera_recording.status.phase == controllers::camera_recording::Phase::Active;
+    let is_rendering = controllers.raytracing.status.phase
+        == controllers::raytracing::Phase::Active
+        || controllers.raytracing.status.phase == controllers::raytracing::Phase::Stopping;
+    let camera_recording_label = if is_recording {
         "Stop Recording"
     } else {
         "Start Recording"
     };
-    let raytracer_button_label = if raytracer_running {
+    let rendering_label = if is_rendering {
         "Stop Rendering"
     } else {
         "Start Rendering"
@@ -453,31 +549,36 @@ fn control_frame(
                 if columns[0]
                     .add_sized(
                         [columns[0].available_width(), 50.0],
-                        egui::Button::new(recorder_button_label),
+                        egui::Button::new(camera_recording_label),
                     )
                     .clicked()
                 {
-                    if recorder_running {
-                        commands.trigger(camera_recorder::Stop {});
+                    if is_recording {
+                        commands.trigger(controllers::camera_recording::Stop {});
                     } else {
-                        commands.trigger(camera_recorder::Start {
-                            settings: subsystem_params.recorder_settings.clone(),
+                        commands.trigger(controllers::camera_recording::Start {
+                            settings: controllers.camera_recording.settings.clone(),
                         });
                     }
                 }
+
                 if columns[1]
                     .add_sized(
                         [columns[1].available_width(), 50.0],
-                        egui::Button::new(raytracer_button_label),
+                        egui::Button::new(rendering_label),
                     )
                     .clicked()
                 {
-                    if raytracer_running {
-                        commands.trigger(raytracer::Stop {});
+                    if is_rendering {
+                        commands.trigger(controllers::raytracing::Stop {});
                     } else {
-                        commands.trigger(raytracer::Start {
-                            _settings: subsystem_params.raytracer_settings.clone(),
-                        });
+                        let mut settings = controllers.raytracing.settings.clone();
+
+                        if sync_grid_with_display {
+                            settings.grid_size = display_size;
+                        }
+
+                        commands.trigger(controllers::raytracing::Start { settings });
                     }
                 }
             });
@@ -486,9 +587,9 @@ fn control_frame(
 
 fn scene_frame(
     ui: &mut egui::Ui,
+    lock_display_ratio: bool,
+    target_image: &mut Image,
     texture_id: TextureId,
-    preview_image: &mut Image,
-    display_settings: &mut scene_display::Settings,
 ) {
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE)
@@ -496,11 +597,10 @@ fn scene_frame(
             let available = ui.available_rect_before_wrap();
             let mut size = available.size();
 
-            if display_settings.lock_display_ratio {
-                let desired_height =
-                    size.x / scene_display::Settings::DEFAULT_WIDTH_TO_HEIGHT_RATIO;
+            if lock_display_ratio {
+                let desired_height = size.x / scene_display::Settings::DEFAULT_ASPECT_RATIO;
                 if desired_height > size.y {
-                    size.x = size.y * scene_display::Settings::DEFAULT_WIDTH_TO_HEIGHT_RATIO;
+                    size.x = size.y * scene_display::Settings::DEFAULT_ASPECT_RATIO;
                 } else {
                     size.y = desired_height;
                 }
@@ -515,8 +615,8 @@ fn scene_frame(
                 depth_or_array_layers: 1,
             };
 
-            if preview_image.texture_descriptor.size != new_size {
-                preview_image.resize(new_size);
+            if target_image.texture_descriptor.size != new_size {
+                target_image.resize(new_size);
             }
             let rect = egui::Rect::from_center_size(available.center(), size);
             let texture = egui::load::SizedTexture::new(texture_id, size);

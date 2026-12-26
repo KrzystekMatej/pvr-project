@@ -1,2 +1,2 @@
-pub(crate) mod render;
+pub(crate) mod rendering;
 mod scene_display;

@@ -49,12 +49,12 @@ pub struct MotionRecorder {
 
 #[derive(PartialEq, Eq, Debug, Error)]
 pub enum MotionRecorderError {
-    #[error("Sample interval has to be positive")]
-    SampleIntervalNotPositive,
-    #[error("Motion recorder is in use!")]
-    RecorderAlreadyInUse,
-    #[error("Only active motion recorders can be stopped!")]
-    RecorderNotActive,
+    #[error("Sample interval must be positive")]
+    NotPositiveSampleInterval,
+    #[error("Motion recording has already started")]
+    RecorderStarted,
+    #[error("Motion recording is not active")]
+    NotActive,
 }
 
 impl MotionRecorder {
@@ -78,7 +78,7 @@ impl MotionRecorder {
 
     pub fn start(&mut self, sample_interval: f32) -> Result<(), MotionRecorderError> {
         if sample_interval <= 0.0 {
-            return Err(MotionRecorderError::SampleIntervalNotPositive);
+            return Err(MotionRecorderError::NotPositiveSampleInterval);
         }
 
         if self.phase == Phase::Idle || self.phase == Phase::Finished {
@@ -86,7 +86,7 @@ impl MotionRecorder {
             self.phase = Phase::Start;
             return Ok(());
         }
-        Err(MotionRecorderError::RecorderAlreadyInUse)
+        Err(MotionRecorderError::RecorderStarted)
     }
 
     pub fn stop(&mut self) -> Result<(), MotionRecorderError> {
@@ -94,7 +94,7 @@ impl MotionRecorder {
             self.phase = Phase::Finished;
             return Ok(());
         }
-        Err(MotionRecorderError::RecorderNotActive)
+        Err(MotionRecorderError::NotActive)
     }
 
     pub fn resample_motion(&self) -> Vec<MotionState> {
@@ -223,7 +223,7 @@ mod tests {
             for interval in [0.0, -1.0] {
                 assert_eq!(
                     recorder.start(interval),
-                    Err(MotionRecorderError::SampleIntervalNotPositive)
+                    Err(MotionRecorderError::NotPositiveSampleInterval)
                 );
                 assert_eq!(recorder.phase(), Phase::Idle);
             }
@@ -232,12 +232,12 @@ mod tests {
         #[test]
         fn stop_before_activation_and_repeated_start() {
             let mut recorder = MotionRecorder::new();
-            assert_eq!(recorder.stop(), Err(MotionRecorderError::RecorderNotActive));
+            assert_eq!(recorder.stop(), Err(MotionRecorderError::NotActive));
             recorder.start(0.25).unwrap();
-            assert_eq!(recorder.stop(), Err(MotionRecorderError::RecorderNotActive));
+            assert_eq!(recorder.stop(), Err(MotionRecorderError::NotActive));
             assert_eq!(
                 recorder.start(1.0),
-                Err(MotionRecorderError::RecorderAlreadyInUse)
+                Err(MotionRecorderError::RecorderStarted)
             );
             assert_eq!(recorder.phase(), Phase::Start);
         }
@@ -250,17 +250,14 @@ mod tests {
             {
                 let mut active = app.world_mut().get_mut::<MotionRecorder>(entity).unwrap();
                 assert_eq!(active.phase(), Phase::Active);
-                assert_eq!(
-                    active.start(1.0),
-                    Err(MotionRecorderError::RecorderAlreadyInUse)
-                );
+                assert_eq!(active.start(1.0), Err(MotionRecorderError::RecorderStarted));
             }
             advance(&mut app, 250);
             {
                 let mut active = app.world_mut().get_mut::<MotionRecorder>(entity).unwrap();
                 active.stop().unwrap();
                 assert_eq!(active.phase(), Phase::Finished);
-                assert_eq!(active.stop(), Err(MotionRecorderError::RecorderNotActive));
+                assert_eq!(active.stop(), Err(MotionRecorderError::NotActive));
             }
 
             advance(&mut app, 500);
