@@ -17,7 +17,7 @@ impl bevy::app::Plugin for Plugin {
         app.insert_resource(Runtime::new(renderer))
             .init_resource::<Settings>()
             .init_resource::<Status>()
-            .add_systems(Startup, render_target::setup::<TargetMarker>)
+            .add_systems(Startup, render_target::setup::<RenderTargetMarker>)
             .add_systems(PostUpdate, update_status)
             .add_observer(on_start)
             .add_observer(on_stop)
@@ -25,7 +25,7 @@ impl bevy::app::Plugin for Plugin {
     }
 }
 
-pub struct TargetMarker;
+pub struct RenderTargetMarker;
 
 #[derive(Resource)]
 struct Runtime {

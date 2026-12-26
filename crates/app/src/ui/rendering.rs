@@ -54,8 +54,8 @@ struct Controllers<'w> {
 
 #[derive(SystemParam)]
 struct DisplayTargets<'w> {
-    preview_target: Res<'w, render_target::Image<preview::TargetMarker>>,
-    raytraced_target: Res<'w, render_target::Image<controllers::raytracing::TargetMarker>>,
+    preview_target: Res<'w, render_target::Image<preview::RenderTargetMarker>>,
+    raytraced_target: Res<'w, render_target::Image<controllers::raytracing::RenderTargetMarker>>,
 }
 
 impl<'w> DisplayTargets<'w> {

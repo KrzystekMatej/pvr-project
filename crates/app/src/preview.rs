@@ -7,18 +7,18 @@ use crate::{
 
 pub struct Plugin;
 
-pub struct TargetMarker;
+pub struct RenderTargetMarker;
 
 impl bevy::app::Plugin for Plugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, render_target::setup::<TargetMarker>)
+        app.add_systems(Startup, render_target::setup::<RenderTargetMarker>)
             .add_observer(assign_camera_render_target);
     }
 }
 
 fn assign_camera_render_target(
     _: On<SceneLoaded>,
-    render_target: Res<render_target::Image<TargetMarker>>,
+    render_target: Res<render_target::Image<RenderTargetMarker>>,
     mut commands: Commands,
     camera_entity: Query<Entity, With<MainCameraMarker>>,
 ) -> Result {
