@@ -7,9 +7,13 @@ license.workspace = true
 [dependencies]
 raytracer = { path = "../raytracer" }
 
-anyhow.workspace = true
 thiserror.workspace = true
 egui_extras.workspace = true
 
 bevy.workspace = true
 bevy_egui.workspace = true
+
+#anyhow = "1.0.105"
+
+[dev-dependencies]
+raytracer = { path = "../raytracer", features = ["test-hooks"] }

@@ -10,7 +10,6 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
-anyhow = "1.0.105"
 thiserror = "2.0.21"
 egui_extras = "0.36.2"
 

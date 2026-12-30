@@ -1,11 +1,13 @@
 use bevy::{asset::io::file::FileAssetReader, prelude::*};
-use raytracer::Renderer;
+use raytracer::{Renderer, RendererError, WorkerPhase};
 #[cfg(test)]
 mod tests;
 
 use crate::{
-    controllers::camera_recording::Finish, motion_recorder::MotionState, render_target,
-    scene::MainCameraMarker,
+    controllers::camera_recording::Finish,
+    motion_recorder::MotionState,
+    render_target,
+    scene::{MainCameraMarker, SceneLoaded},
 };
 
 pub struct Plugin;
@@ -21,6 +23,7 @@ impl bevy::app::Plugin for Plugin {
             .add_systems(PostUpdate, update_status)
             .add_observer(on_start)
             .add_observer(on_stop)
+            .add_observer(on_scene_loaded)
             .add_observer(on_recording_finished);
     }
 }
@@ -31,6 +34,7 @@ pub struct RenderTargetMarker;
 struct Runtime {
     renderer: raytracer::Renderer,
     recorded_frames: Vec<MotionState>,
+    scene_changed: bool,
 }
 
 impl Runtime {
@@ -38,7 +42,12 @@ impl Runtime {
         Self {
             renderer,
             recorded_frames: Vec::new(),
+            scene_changed: false,
         }
+    }
+
+    fn is_ready(&self) -> bool {
+        self.renderer.is_idle() && !self.recorded_frames.is_empty()
     }
 }
 
@@ -74,14 +83,13 @@ impl Default for Settings {
     }
 }
 
-#[derive(Default, PartialEq, Eq)]
+#[derive(Default, PartialEq, Eq, Debug)]
 pub enum Phase {
     #[default]
     Idle,
     Ready,
     Active,
     Stopping,
-    Finished,
 }
 
 impl Phase {
@@ -91,12 +99,11 @@ impl Phase {
             Self::Ready => "Ready",
             Self::Stopping => "Stopping",
             Self::Active => "Active",
-            Self::Finished => "Finished",
         }
     }
 }
 
-#[derive(Default, Resource)]
+#[derive(Default, Resource, PartialEq, Eq)]
 pub struct Status {
     pub phase: Phase,
 
@@ -116,30 +123,33 @@ pub struct Start {
 pub struct Stop;
 
 fn update_status(mut status: ResMut<Status>, runtime: Res<Runtime>) {
-    let mut is_rendering = false;
-    let mut completed_frames = 0;
-    let mut completed_samples_in_frame = 0;
-    if let Some(job) = runtime.renderer.current_job() {
-        is_rendering = true;
-        completed_frames = job.completed_frames();
-        completed_samples_in_frame = job.completed_samples_in_frame();
-    }
+    let phase = match runtime.renderer.phase() {
+        WorkerPhase::Idle => {
+            if runtime.recorded_frames.is_empty() {
+                Phase::Idle
+            } else {
+                Phase::Ready
+            }
+        }
+        WorkerPhase::Running => {
+            if status.phase == Phase::Stopping {
+                Phase::Stopping
+            } else {
+                Phase::Active
+            }
+        }
+        // TODO: In future we should try to recover the state
+        WorkerPhase::Shutdown => panic!("Renderer was shutdown"),
+    };
 
-    if (status.phase == Phase::Finished || status.phase == Phase::Idle)
-        && !runtime.recorded_frames.is_empty()
-    {
-        status.phase = Phase::Ready;
-    }
+    let updated_status = Status {
+        phase,
+        completed_frames: runtime.renderer.completed_frames(),
+        completed_samples_in_frame: runtime.renderer.completed_samples_in_frame(),
+        ..*status
+    };
 
-    if (status.phase == Phase::Active || status.phase == Phase::Stopping) && !is_rendering {
-        status.phase = Phase::Finished;
-    }
-
-    if status.completed_frames < completed_frames {
-        status.completed_frames = completed_frames;
-    }
-
-    status.completed_samples_in_frame = completed_samples_in_frame;
+    status.set_if_neq(updated_status);
 }
 
 fn on_start(
@@ -148,15 +158,15 @@ fn on_start(
     mut runtime: ResMut<Runtime>,
     camera_projection: Query<&Projection, With<MainCameraMarker>>,
 ) -> Result {
+    if !runtime.is_ready() {
+        warn!("Renderer is not ready to start a render job");
+        return Ok(());
+    }
+
     let camera_projection = camera_projection.single()?;
     let Projection::Perspective(perspective_projection) = camera_projection else {
         panic!("Expected a perspective projection");
     };
-
-    if status.phase != Phase::Ready {
-        warn!("Renderer is not ready to start a render job");
-        return Ok(());
-    }
 
     let prepared = raytracer::Settings::prepare(start.settings.build_raytracer_settings_request());
 
@@ -175,7 +185,7 @@ fn on_start(
 
     let samples_per_frame = prepared.settings.grid().samples_per_frame();
 
-    runtime.renderer.start(
+    match runtime.renderer.start(
         start.settings.render_batch_name.clone(),
         prepared.settings,
         raytracer::CameraProjection::new(
@@ -184,13 +194,19 @@ fn on_start(
             perspective_projection.far,
         ),
         camera_poses,
-    )?;
+        None,
+    ) {
+        Ok(()) => {
+            status.phase = Phase::Active;
+            status.completed_frames = 0;
+            status.total_frames = runtime.recorded_frames.len();
+            status.completed_samples_in_frame = 0;
+            status.samples_per_frame = samples_per_frame;
+        }
+        Err(RendererError::AlreadyRunning) => warn!("Renderer is already running"),
+        error => error.error()?,
+    }
 
-    status.phase = Phase::Active;
-    status.completed_frames = 0;
-    status.total_frames = runtime.recorded_frames.len();
-    status.completed_samples_in_frame = 0;
-    status.samples_per_frame = samples_per_frame;
     Ok(())
 }
 
@@ -199,9 +215,16 @@ fn on_stop(_: On<Stop>, mut status: ResMut<Status>, mut runtime: ResMut<Runtime>
         warn!("Cannot stop inactive renderer");
         return Ok(());
     }
-    runtime.renderer.stop()?;
-    status.phase = Phase::Stopping;
+    match runtime.renderer.stop() {
+        Ok(()) => status.phase = Phase::Stopping,
+        Err(RendererError::NotRunning) => warn!("Cannot stop inactive renderer"),
+        error => error.error()?,
+    }
     Ok(())
+}
+
+fn on_scene_loaded(_: On<SceneLoaded>, mut runtime: ResMut<Runtime>) {
+    runtime.scene_changed = true;
 }
 
 fn on_recording_finished(event: On<Finish>, mut runtime: ResMut<Runtime>) {
