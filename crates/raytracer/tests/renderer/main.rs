@@ -2,11 +2,11 @@ mod lifecycle;
 
 use glam::{Quat, UVec2, Vec3};
 use raytracer::{
-    CameraPose, CameraProjection, Checkpoint, Renderer, RendererError, Settings, SettingsRequest,
-    TestHooks,
+    CameraPose, CameraProjection, Renderer, Settings, SettingsRequest,
+    renderer::{self, hooks},
 };
 
-fn start(renderer: &mut Renderer, frame_count: usize) -> Result<(), RendererError> {
+fn start(renderer: &mut Renderer, frame_count: usize) -> Result<(), renderer::Error> {
     let settings = Settings::prepare(SettingsRequest::new(UVec2::new(4, 3), 1, 1, false)).settings;
     let frames = (0..frame_count)
         .map(|_| CameraPose {
@@ -24,18 +24,21 @@ fn start(renderer: &mut Renderer, frame_count: usize) -> Result<(), RendererErro
     )
 }
 
-fn pause_after_frames(hooks: &TestHooks, count: usize) {
+fn pause_after_frames(hooks: &hooks::Controller, count: usize) {
     assert_eq!(
         hooks.wait_for_checkpoint(),
-        Ok(Checkpoint::RenderingStarted)
+        Ok(hooks::Checkpoint::RenderingStarted)
     );
     for _ in 0..count {
         hooks.resume().unwrap();
-        assert_eq!(hooks.wait_for_checkpoint(), Ok(Checkpoint::FrameCompleted));
+        assert_eq!(
+            hooks.wait_for_checkpoint(),
+            Ok(hooks::Checkpoint::FrameCompleted)
+        );
     }
 }
 
-fn resume_until_outcome(hooks: &TestHooks, expected: Checkpoint) {
+fn resume_until_outcome(hooks: &hooks::Controller, expected: hooks::Checkpoint) {
     hooks.resume().unwrap();
     assert_eq!(hooks.wait_for_checkpoint_and_resume(), Ok(expected));
 }

@@ -4,7 +4,7 @@ use crate::{
     controllers::camera_recording, motion_recorder::MotionRecorder, scene::MainCameraMarker,
 };
 use bevy::prelude::*;
-use raytracer::{Checkpoint, Renderer, TestHooks};
+use raytracer::{Renderer, renderer::hooks};
 use std::time::Duration;
 
 fn create_app_with_running_recorder(target_fps: u32) -> (App, Entity) {
@@ -61,7 +61,7 @@ fn camera_frames_stored_on_finish() {
     }
 }
 
-fn create_app_with_running_raytracer() -> (App, TestHooks) {
+fn create_app_with_running_raytracer() -> (App, hooks::Controller) {
     let (mut app, _) = create_app_with_running_recorder(2);
     let (renderer, hooks) = Renderer::with_test_hooks(".".into());
     app.world_mut().resource_mut::<Runtime>().renderer = renderer;
@@ -83,7 +83,7 @@ fn create_app_with_running_raytracer() -> (App, TestHooks) {
     });
     assert_eq!(
         hooks.wait_for_checkpoint(),
-        Ok(Checkpoint::RenderingStarted)
+        Ok(hooks::Checkpoint::RenderingStarted)
     );
     (app, hooks)
 }
@@ -106,7 +106,7 @@ fn start_and_stop_raytracer() {
     hooks.resume().unwrap();
     assert_eq!(
         hooks.wait_for_checkpoint_and_resume(),
-        Ok(Checkpoint::RenderingStopped)
+        Ok(hooks::Checkpoint::RenderingStopped)
     );
     app.update();
     assert_eq!(app.world().resource::<Status>().phase, Phase::Ready);
@@ -117,7 +117,10 @@ fn update_raytracing_progress_until_finished() {
     let (mut app, hooks) = create_app_with_running_raytracer();
 
     hooks.resume().unwrap();
-    assert_eq!(hooks.wait_for_checkpoint(), Ok(Checkpoint::FrameCompleted));
+    assert_eq!(
+        hooks.wait_for_checkpoint(),
+        Ok(hooks::Checkpoint::FrameCompleted)
+    );
     app.update();
 
     let status = app.world().resource::<Status>();
@@ -128,11 +131,11 @@ fn update_raytracing_progress_until_finished() {
     hooks.resume().unwrap();
     assert_eq!(
         hooks.wait_for_checkpoint_and_resume(),
-        Ok(Checkpoint::FrameCompleted)
+        Ok(hooks::Checkpoint::FrameCompleted)
     );
     assert_eq!(
         hooks.wait_for_checkpoint_and_resume(),
-        Ok(Checkpoint::RenderingCompleted)
+        Ok(hooks::Checkpoint::RenderingCompleted)
     );
     app.update();
 

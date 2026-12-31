@@ -1,5 +1,8 @@
 use bevy::{asset::io::file::FileAssetReader, prelude::*};
-use raytracer::{Renderer, RendererError, WorkerPhase};
+use raytracer::{
+    Renderer,
+    renderer::{self, worker},
+};
 #[cfg(test)]
 mod tests;
 
@@ -32,13 +35,13 @@ pub struct RenderTargetMarker;
 
 #[derive(Resource)]
 struct Runtime {
-    renderer: raytracer::Renderer,
+    renderer: Renderer,
     recorded_frames: Vec<MotionState>,
     scene_changed: bool,
 }
 
 impl Runtime {
-    fn new(renderer: raytracer::Renderer) -> Self {
+    fn new(renderer: Renderer) -> Self {
         Self {
             renderer,
             recorded_frames: Vec::new(),
@@ -124,14 +127,14 @@ pub struct Stop;
 
 fn update_status(mut status: ResMut<Status>, runtime: Res<Runtime>) {
     let phase = match runtime.renderer.phase() {
-        WorkerPhase::Idle => {
+        worker::Phase::Idle => {
             if runtime.recorded_frames.is_empty() {
                 Phase::Idle
             } else {
                 Phase::Ready
             }
         }
-        WorkerPhase::Running => {
+        worker::Phase::Running => {
             if status.phase == Phase::Stopping {
                 Phase::Stopping
             } else {
@@ -139,7 +142,7 @@ fn update_status(mut status: ResMut<Status>, runtime: Res<Runtime>) {
             }
         }
         // TODO: In future we should try to recover the state
-        WorkerPhase::Shutdown => panic!("Renderer was shutdown"),
+        worker::Phase::Shutdown => panic!("Renderer was shutdown"),
     };
 
     let updated_status = Status {
@@ -203,7 +206,7 @@ fn on_start(
             status.completed_samples_in_frame = 0;
             status.samples_per_frame = samples_per_frame;
         }
-        Err(RendererError::AlreadyRunning) => warn!("Renderer is already running"),
+        Err(renderer::Error::AlreadyRunning) => warn!("Renderer is already running"),
         error => error.error()?,
     }
 
@@ -217,7 +220,7 @@ fn on_stop(_: On<Stop>, mut status: ResMut<Status>, mut runtime: ResMut<Runtime>
     }
     match runtime.renderer.stop() {
         Ok(()) => status.phase = Phase::Stopping,
-        Err(RendererError::NotRunning) => warn!("Cannot stop inactive renderer"),
+        Err(renderer::Error::NotRunning) => warn!("Cannot stop inactive renderer"),
         error => error.error()?,
     }
     Ok(())
